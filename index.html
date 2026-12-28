@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Noor Manzil Admin</title>
+<style>
+body{font-family:sans-serif;background:#faf9f5;margin:0;padding:16px;max-width:520px;margin:auto}
+h1,h2{color:#0f6b4f}
+section{background:#fff;border-radius:14px;padding:14px;margin-bottom:16px;box-shadow:0 1px 5px #0002}
+input,textarea,select,button{width:100%;box-sizing:border-box;padding:11px;margin:5px 0;font-size:16px;border:1px solid #ccc;border-radius:8px}
+button{background:#0f6b4f;color:#fff;border:0}
+.row{display:flex;gap:8px;align-items:center}
+.row b{width:70px;flex:none}
+.item{display:flex;gap:8px;border-top:1px solid #eee;padding:6px 0;align-items:center}
+.item span{flex:1}
+.item button{width:auto;background:#b3261e}
+#panel{display:none}
+</style>
+</head>
+<body>
+<h1>Noor Manzil Admin</h1>
+
+<section id="login">
+  <input id="email" type="email" placeholder="ইমেইল">
+  <input id="pass" type="password" placeholder="পাসওয়ার্ড">
+  <button id="enter">লগইন</button>
+</section>
+
+<div id="panel">
+  <section>
+    <h2>নামাজের সময়</h2>
+    <p>মিনিট: আগে করতে -২, পরে করতে 2। জামাত: যেমন 5:45</p>
+    <div id="times"></div>
+    <button id="saveTimes">সময় সেভ করুন</button>
+  </section>
+  <section>
+    <h2>গুরুত্বপূর্ণ তথ্য</h2>
+    <input id="title" placeholder="শিরোনাম">
+    <textarea id="body" rows="4" placeholder="বিস্তারিত"></textarea>
+    <button id="addInfo">যোগ করুন</button>
+    <div id="infoList"></div>
+  </section>
+  <section>
+    <h2>কুইজ</h2>
+    <input id="q" placeholder="প্রশ্ন">
+    <input id="o0" placeholder="উত্তর ১">
+    <input id="o1" placeholder="উত্তর ২">
+    <input id="o2" placeholder="উত্তর ৩">
+    <input id="o3" placeholder="উত্তর ৪">
+    <select id="a">
+      <option value="0">সঠিক: উত্তর ১</option>
+      <option value="1">সঠিক: উত্তর ২</option>
+      <option value="2">সঠিক: উত্তর ৩</option>
+      <option value="3">সঠিক: উত্তর ৪</option>
+    </select>
+    <button id="addQuiz">কুইজ যোগ করুন</button>
+    <div id="quizList"></div>
+  </section>
+</div>
+
+<script>
+const KEY = "AIzaSyD9-AQoLXqZOUlUcyFA9kiitpeUS-JT36I";
+const DB = "https://noor-manzil-default-rtdb.asia-southeast1.firebasedatabase.app";
+const prayers = {fajr:"ফজর", dhuhr:"যোহর", asr:"আসর", maghrib:"মাগরিব", isha:"এশা"};
+const $ = id => document.getElementById(id);
+let token = "";
+
+for (const [k, name] of Object.entries(prayers)) {
+  $("times").insertAdjacentHTML("beforeend",
+    `<div class="row"><b>${name}</b><input id="m_${k}" type="number" placeholder="মিনিট"><input id="j_${k}" placeholder="জামাত"></div>`);
+}
+
+async function send(method, path, data) {
+  const res = await fetch(`${DB}/${path}.json?auth=${token}`,
+    {method, body: data ? JSON.stringify(data) : undefined});
+  if (!res.ok) throw new Error("সেভ হয়নি। আবার লগইন করুন।");
+}
+
+function list(box, path, items, label) {
+  $(box).textContent = "";
+  for (const [id, item] of Object.entries(items || {})) {
+    const row = document.createElement("div");
+    const text = document.createElement("span");
+    const del = document.createElement("button");
+    row.className = "item";
+    text.textContent = item[label];
+    del.textContent = "মুছুন";
+    del.onclick = () => run(async () => {
+      if (!confirm("মুছে ফেলবেন?")) return;
+      await send("DELETE", `${path}/${id}`);
+      await load();
+    });
+    row.append(text, del);
+    $(box).append(row);
+  }
+}
+
+async function load() {
+  const data = await (await fetch(`${DB}/.json`)).json() || {};
+  for (const k in prayers) {
+    $("m_" + k).value = data.times?.adjust?.[k] ?? "";
+    $("j_" + k).value = data.times?.jamaat?.[k] ?? "";
+  }
+  list("infoList", "info", data.info, "title");
+  list("quizList", "quiz", data.quiz, "q");
+}
+
+async function run(job) {
+  try { await job(); } catch (e) { alert(e.message); }
+}
+
+$("enter").onclick = () => run(async () => {
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${KEY}`,
+    {method: "POST", headers: {"Content-Type": "application/json"},
+     body: JSON.stringify({email: $("email").value.trim(), password: $("pass").value, returnSecureToken: true})});
+  if (!res.ok) throw new Error("ইমেইল বা পাসওয়ার্ড ভুল");
+  token = (await res.json()).idToken;
+  $("login").style.display = "none";
+  $("panel").style.display = "block";
+  await load();
+});
+
+$("saveTimes").onclick = () => run(async () => {
+  const adjust = {}, jamaat = {};
+  for (const k in prayers) {
+    adjust[k] = parseInt($("m_" + k).value) || 0;
+    jamaat[k] = $("j_" + k).value.trim();
+  }
+  await send("PUT", "times", {adjust, jamaat});
+  alert("সেভ হয়েছে");
+});
+
+$("addInfo").onclick = () => run(async () => {
+  const title = $("title").value.trim(), body = $("body").value.trim();
+  if (!title || !body) throw new Error("দুটো ঘরই পূরণ করুন");
+  await send("POST", "info", {title, body});
+  $("title").value = $("body").value = "";
+  await load();
+});
+
+$("addQuiz").onclick = () => run(async () => {
+  const q = $("q").value.trim();
+  const o = [0,1,2,3].map(i => $("o" + i).value.trim());
+  if (!q || o.some(x => !x)) throw new Error("প্রশ্ন ও ৪টা উত্তর দিন");
+  await send("POST", "quiz", {q, o, a: Number($("a").value)});
+  ["q","o0","o1","o2","o3"].forEach(id => $(id).value = "");
+  await load();
+});
+</script>
+</body>
+</html>
